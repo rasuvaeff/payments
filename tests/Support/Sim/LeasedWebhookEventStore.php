@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Rasuvaeff\Payments\Tests\Support\Sim;
 
 use Rasuvaeff\Payments\PaymentProvider;
+use Rasuvaeff\Payments\WebhookClaimState;
 use Rasuvaeff\Payments\WebhookClaimToken;
 use Rasuvaeff\Payments\WebhookEventStoreInterface;
 use Rasuvaeff\PropertyTesting\Sim\Faults;
@@ -31,13 +32,17 @@ final class LeasedWebhookEventStore implements WebhookEventStoreInterface
     ) {}
 
     #[\Override]
-    public function claim(PaymentProvider $provider, string $providerEventId): ?WebhookClaimToken
+    public function claim(PaymentProvider $provider, string $providerEventId): WebhookClaimToken|WebhookClaimState
     {
-        return $this->faults->around('claim', function () use ($providerEventId): ?WebhookClaimToken {
+        return $this->faults->around('claim', function () use ($providerEventId): WebhookClaimToken|WebhookClaimState {
             $live = $this->claims[$providerEventId] ?? null;
 
-            if (isset($this->completed[$providerEventId]) || ($live !== null && $this->clock->seconds() < $live['expiresAt'])) {
-                return null;
+            if (isset($this->completed[$providerEventId])) {
+                return WebhookClaimState::Completed;
+            }
+
+            if ($live !== null && $this->clock->seconds() < $live['expiresAt']) {
+                return WebhookClaimState::InFlight;
             }
 
             $token = WebhookClaimToken::generate();

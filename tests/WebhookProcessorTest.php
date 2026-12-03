@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\Payments\Tests;
 
+use Rasuvaeff\Payments\InFlightWebhookEvent;
 use Rasuvaeff\Payments\Internal\Utf8Text;
 use Rasuvaeff\Payments\InvalidWebhook;
 use Rasuvaeff\Payments\MalformedResponseException;
@@ -23,6 +24,7 @@ use Rasuvaeff\Payments\UnsupportedWebhookEvent;
 use Rasuvaeff\Payments\UnsupportedWebhookEventException;
 use Rasuvaeff\Payments\ValidWebhook;
 use Rasuvaeff\Payments\WebhookAcknowledgementPolicy;
+use Rasuvaeff\Payments\WebhookClaimState;
 use Rasuvaeff\Payments\WebhookClaimToken;
 use Rasuvaeff\Payments\WebhookEventAcceptanceInterface;
 use Rasuvaeff\Payments\WebhookEventQueueInterface;
@@ -31,6 +33,7 @@ use Rasuvaeff\Payments\WebhookEventStoreInterface;
 use Rasuvaeff\Payments\WebhookEventTypeExtractorInterface;
 use Rasuvaeff\Payments\WebhookInput;
 use Rasuvaeff\Payments\WebhookPayloadMapperInterface;
+use Rasuvaeff\Payments\WebhookProcessingResult;
 use Rasuvaeff\Payments\WebhookProcessor;
 use Rasuvaeff\Payments\WebhookReconcilerInterface;
 use Rasuvaeff\Payments\WebhookValidationFailed;
@@ -147,7 +150,7 @@ final class WebhookProcessorTest
     public function replayDoesNotRecognizeOrMapAgain(): void
     {
         $this->stubPipeline();
-        when(fn() => $this->store->claim(Arg::any(), Arg::any()))->returns(null);
+        when(fn() => $this->store->claim(Arg::any(), Arg::any()))->returns(WebhookClaimState::Completed);
         $result = $this->queuedProcessor()->process(input: $this->input());
 
         Assert::instanceOf($result, ReplayedWebhookEvent::class);
@@ -361,15 +364,44 @@ final class WebhookProcessorTest
         Assert::fail('Expected durable acceptance failure');
     }
 
-    public function doesNotCompleteAClaimItDidNotWin(): void
+    #[DataProvider('claimsItDidNotWinProvider')]
+    public function doesNotFinaliseAClaimItDidNotWin(WebhookClaimState $state, string $outcome): void
     {
         $this->stubPipeline();
-        when(fn() => $this->store->claim(Arg::any(), Arg::any()))->returns(null);
+        when(fn() => $this->store->claim(Arg::any(), Arg::any()))->returns($state);
         $result = $this->queuedProcessor()->process(input: $this->input());
 
-        Assert::instanceOf($result, ReplayedWebhookEvent::class);
+        Assert::instanceOf($result, $outcome);
         verify(fn() => $this->store->complete(Arg::any(), Arg::any(), Arg::any()), never: true);
         verify(fn() => $this->store->release(Arg::any(), Arg::any(), Arg::any()), never: true);
+    }
+
+    /**
+     * @return iterable<string, array{WebhookClaimState, class-string<WebhookProcessingResult>}>
+     */
+    public static function claimsItDidNotWinProvider(): iterable
+    {
+        yield 'completed' => [WebhookClaimState::Completed, ReplayedWebhookEvent::class];
+        yield 'in flight' => [WebhookClaimState::InFlight, InFlightWebhookEvent::class];
+    }
+
+    /**
+     * A live, unfinished claim held by another attempt is not a replay: that
+     * attempt may still fail, so the delivery must stay retryable (#22).
+     */
+    public function anEventInFlightElsewhereIsNotAcknowledgedOrMappedAgain(): void
+    {
+        $this->stubPipeline();
+        when(fn() => $this->store->claim(Arg::any(), Arg::any()))->returns(WebhookClaimState::InFlight);
+        $result = $this->queuedProcessor()->process(input: $this->input());
+
+        Assert::instanceOf($result, InFlightWebhookEvent::class);
+        Assert::same($result->providerEventId, 'evt_1');
+        Understudy::verifySequence(
+            fn() => $this->validator->provider(),
+            fn() => $this->validator->validate(Arg::any()),
+            fn() => $this->store->claim(Arg::any(), Arg::any()),
+        );
     }
 
     public function suppliesSafeFallbackForEmptyUnsupportedReason(): void

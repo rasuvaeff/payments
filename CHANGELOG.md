@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.0 — 2026-12-03
+
+- **Breaking — fixed:** a webhook retry that arrived while another attempt held a live, unfinished claim was acknowledged with 204 and lost the event (#22). `WebhookEventStoreInterface::claim()` returned `null` both for a completed event and for a live claim; `WebhookProcessor` answered both with `ReplayedWebhookEvent`, and a provider stops on its first 2xx. If the attempt holding the claim then failed, failed to release, or died, nothing ever queued the event. A provider timeout during slow processing was enough. `claim()` now returns `WebhookClaimToken|WebhookClaimState`: the new enum's `Completed` still becomes `ReplayedWebhookEvent` (204 `replayed`), and `InFlight` becomes the new `InFlightWebhookEvent`, which `WebhookController` answers with 503 `in_flight`, so the provider keeps retrying until the claim completes (replay) or its lease runs out (claimed again). `WebhookProcessor::process()` narrows to seven outcomes. A store answers `Completed` only when it knows the claim completed and `InFlight` otherwise; a wrong `InFlight` costs a retry, a wrong `Completed` loses the event. Migration: a store returning `null` must return one of the two states; a `match` over the processor's outcomes needs an `InFlightWebhookEvent` arm (or a `default`). Found by a deterministic simulation (rasuvaeff/property-testing-sim), now `WebhookDeliverySimulationTest`: a provider that redelivers until the first 2xx, workers whose deliveries stay in flight, and a leased token-fenced store; it shrank three paths (provider timeout, failing `release()`, a killed worker) to 4–5 steps and is clean with the fix.
+
 ## 0.3.0 — 2026-11-28
 
 Review 2026-11-28 fixes (#15).

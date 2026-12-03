@@ -79,6 +79,8 @@ final readonly class WebhookController
         return match (true) {
             $result instanceof ProcessedWebhook => $this->response(status: 204, outcome: 'processed'),
             $result instanceof ReplayedWebhookEvent => $this->response(status: 204, outcome: 'replayed'),
+            // Never 2xx: the attempt holding the claim may still lose the event.
+            $result instanceof InFlightWebhookEvent => $this->response(status: 503, outcome: 'in_flight'),
             $result instanceof UnknownWebhookEvent => $this->response(status: 204, outcome: 'ignored_unknown'),
             $result instanceof UnsupportedWebhookEvent => $this->response(status: 204, outcome: 'ignored_unsupported'),
             $result instanceof RejectedWebhookEvent => $this->response(status: 204, outcome: 'rejected_payload'),

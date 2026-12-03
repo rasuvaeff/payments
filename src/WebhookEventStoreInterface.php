@@ -10,9 +10,10 @@ namespace Rasuvaeff\Payments;
  * The three calls form one lifecycle per provider event id:
  *
  * ```text
- * claim() -> token ->  processing  ->  complete(token)  (terminal: never replayed)
- *                                  \-> release(token)   (retryable: may be claimed again)
- * claim() -> null   ->  already claimed by a completed or in-flight attempt
+ * claim() -> token     ->  processing  ->  complete(token)  (terminal: never replayed)
+ *                                      \-> release(token)   (retryable: may be claimed again)
+ * claim() -> Completed ->  a completed attempt durably accepted it (replay, acknowledged)
+ * claim() -> InFlight  ->  a live claim has not completed yet (retry later)
  * ```
  *
  * `claim()` returns a fresh `WebhookClaimToken` with every successful claim.
@@ -36,6 +37,12 @@ namespace Rasuvaeff\Payments;
  * and whose lease expired is stale and must be reclaimable; a completed claim
  * must never be handed out again.
  *
+ * A live claim that has not completed is not a replay either. Its attempt may
+ * still fail, fail to release, or die; acknowledging a retry that arrives in
+ * that window — a provider timeout during slow processing is the common case —
+ * loses the event if that attempt never accepts it. So `claim()` says which of
+ * the two it found (`WebhookClaimState`), and only `Completed` is acknowledged.
+ *
  * Implementations that keep the durable queue in the same database can, as an
  * alternative, commit the claim row and the queue row in one transaction; then
  * "a claim exists" already implies "the event is durable". That works only for
@@ -47,12 +54,15 @@ interface WebhookEventStoreInterface
 {
     /**
      * Atomically reserves the event id and returns a token proving ownership
-     * of the claim. Returns null when the id is already reserved by a
-     * completed attempt or by a live (non-expired) claim.
+     * of the claim. When the id is already reserved, returns
+     * `WebhookClaimState::Completed` if the store knows the reservation was
+     * completed, and `WebhookClaimState::InFlight` otherwise — a live
+     * (non-expired) claim, or any state the store cannot prove completed.
+     * A wrong `Completed` loses the event; a wrong `InFlight` costs a retry.
      *
      * @param non-empty-string $providerEventId
      */
-    public function claim(PaymentProvider $provider, string $providerEventId): ?WebhookClaimToken;
+    public function claim(PaymentProvider $provider, string $providerEventId): WebhookClaimToken|WebhookClaimState;
 
     /**
      * Marks the claim final: the event was durably accepted and must never be

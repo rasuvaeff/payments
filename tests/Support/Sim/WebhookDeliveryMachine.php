@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\Payments\Tests\Support\Sim;
 
+use Rasuvaeff\Payments\InFlightWebhookEvent;
 use Rasuvaeff\Payments\QueuedWebhookEventAcceptance;
 use Rasuvaeff\Payments\WebhookInput;
 use Rasuvaeff\Payments\WebhookProcessor;
@@ -141,7 +142,7 @@ final class WebhookDeliveryMachine
 
         try {
             $delivery['fiber']->resume();
-            $this->answer($delivery, 204);
+            $this->answer($delivery, $this->status($delivery['fiber']->getReturn()));
         } catch (\Throwable) {
             $this->answer($delivery, 503);
         }
@@ -303,8 +304,9 @@ final class WebhookDeliveryMachine
         }
 
         if ($fiber->isTerminated()) {
-            $this->trace->add(\sprintf('deliver %s → replayed', $label));
-            $this->answer($delivery, 204);
+            $result = $fiber->getReturn();
+            $this->trace->add(\sprintf('deliver %s → %s', $label, $result instanceof InFlightWebhookEvent ? 'in flight elsewhere' : 'replayed'));
+            $this->answer($delivery, $this->status($result));
 
             return;
         }
@@ -324,6 +326,16 @@ final class WebhookDeliveryMachine
         if ($status === 204 && $delivery['awaited']) {
             $this->acked[$delivery['id']] = true;
         }
+    }
+
+    /**
+     * The status `WebhookController` gives the outcome: every outcome the
+     * processor returns here is a 204 except an event still in flight
+     * elsewhere, which stays retryable (WebhookControllerTest pins the map).
+     */
+    private function status(mixed $result): int
+    {
+        return $result instanceof InFlightWebhookEvent ? 503 : 204;
     }
 
     private function awaits(string $id): bool

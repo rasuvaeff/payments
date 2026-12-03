@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\Payments\Tests;
 
+use Rasuvaeff\Payments\InFlightWebhookEvent;
 use Rasuvaeff\Payments\ObservedPaymentEvent;
 use Rasuvaeff\Payments\PaymentProvider;
 use Rasuvaeff\Payments\PaymentReference;
@@ -29,6 +30,7 @@ use Testo\Test;
 #[Covers(UnknownWebhookEvent::class)]
 #[Covers(UnsupportedWebhookEvent::class)]
 #[Covers(ReplayedWebhookEvent::class)]
+#[Covers(InFlightWebhookEvent::class)]
 #[Covers(RejectedWebhookEvent::class)]
 #[Covers(WebhookAcknowledgementPolicy::class)]
 final class WebhookProcessingResultTest
@@ -76,7 +78,9 @@ final class WebhookProcessingResultTest
             reason: 'Unsupported version',
         );
         $replayed = new ReplayedWebhookEvent(providerEventId: 'evt_1');
+        $inFlight = new InFlightWebhookEvent(providerEventId: 'evt_2');
 
+        Assert::same($inFlight->providerEventId, 'evt_2');
         Assert::same($validationFailed->reason, 'Invalid signature');
         Assert::same($unknown->providerEventType, 'new.event');
         Assert::same($unsupported->reason, 'Unsupported version');
@@ -98,7 +102,9 @@ final class WebhookProcessingResultTest
             reason: $reason,
         );
         $replayed = new ReplayedWebhookEvent(providerEventId: $eventId);
+        $inFlight = new InFlightWebhookEvent(providerEventId: $eventId);
 
+        Assert::same($inFlight->providerEventId, $eventId);
         Assert::same($validation->reason, $reason);
         Assert::same($unknown->providerEventId, $eventId);
         Assert::same($unknown->providerEventType, $eventType);
@@ -206,6 +212,14 @@ final class WebhookProcessingResultTest
         ];
         yield 'oversized replay event id' => [
             static fn(): WebhookProcessingResult => new ReplayedWebhookEvent(providerEventId: str_repeat('e', 256)),
+            $eventIdMessage,
+        ];
+        yield 'empty in-flight event id' => [
+            static fn(): WebhookProcessingResult => new InFlightWebhookEvent(providerEventId: ''),
+            $eventIdMessage,
+        ];
+        yield 'oversized in-flight event id' => [
+            static fn(): WebhookProcessingResult => new InFlightWebhookEvent(providerEventId: str_repeat('e', 256)),
             $eventIdMessage,
         ];
     }

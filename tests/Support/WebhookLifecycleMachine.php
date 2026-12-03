@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\Payments\Tests\Support;
 
+use Rasuvaeff\Payments\InFlightWebhookEvent;
 use Rasuvaeff\Payments\ProcessedWebhook;
 use Rasuvaeff\Payments\QueuedWebhookEventAcceptance;
 use Rasuvaeff\Payments\RejectedWebhookEvent;
 use Rasuvaeff\Payments\ReplayedWebhookEvent;
 use Rasuvaeff\Payments\UnknownWebhookEvent;
 use Rasuvaeff\Payments\UnsupportedWebhookEvent;
+use Rasuvaeff\Payments\WebhookClaimState;
 use Rasuvaeff\Payments\WebhookClaimToken;
 use Rasuvaeff\Payments\WebhookInput;
 use Rasuvaeff\Payments\WebhookProcessor;
@@ -116,7 +118,9 @@ final class WebhookLifecycleMachine
         }
 
         if (isset($this->completed[$id]) || isset($this->held[$id])) {
-            Assert::instanceOf($deliver(), ReplayedWebhookEvent::class);
+            // Only a completed event is a replay; a claim still held elsewhere
+            // is not acknowledged (payments#22).
+            Assert::instanceOf($deliver(), isset($this->held[$id]) ? InFlightWebhookEvent::class : ReplayedWebhookEvent::class);
             $this->seen[isset($this->held[$id]) ? 'held elsewhere' : 'replayed'] = true;
             Assert::same($this->adapter->queued, $queuedBefore);
 
@@ -177,7 +181,7 @@ final class WebhookLifecycleMachine
         $token = $this->store->claim(ScriptedWebhookAdapter::scriptedProvider(), $id);
 
         if (isset($this->completed[$id]) || isset($this->held[$id])) {
-            Assert::null($token);
+            Assert::same($token, isset($this->completed[$id]) ? WebhookClaimState::Completed : WebhookClaimState::InFlight);
 
             return;
         }

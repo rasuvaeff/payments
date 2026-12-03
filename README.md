@@ -401,10 +401,13 @@ released so the provider can retry.
 
 Processing returns a sealed `WebhookProcessingResult`: `ProcessedWebhook`,
 `WebhookValidationFailed`, `UnknownWebhookEvent`, `UnsupportedWebhookEvent`,
-`RejectedWebhookEvent`, or `ReplayedWebhookEvent`. Narrow with `instanceof` — each outcome exposes only the
+`RejectedWebhookEvent`, `ReplayedWebhookEvent`, or `InFlightWebhookEvent`. Narrow with `instanceof` — each outcome exposes only the
 fields that are valid for it, so a processed result always carries its event and
 acknowledgement policy, and a failure always carries its reason. A replay never
-invokes recognition or mapping again.
+invokes recognition or mapping again. Neither does `InFlightWebhookEvent`: another
+attempt holds a live claim it has not completed, so the delivery is **not**
+acknowledged (503) — that attempt may still fail or die, and the provider must
+keep retrying until it completes or its lease runs out.
 
 The mapper produces `ObservedPaymentEvent` — a sanitized **observation**, not
 authoritative provider state. It pairs a payment (or refund) reference with a
@@ -441,6 +444,7 @@ header:
 | Unknown/invalid provider key | 404 | `provider_not_found` |
 | `ProcessedWebhook` | 204 | `processed` |
 | `ReplayedWebhookEvent` | 204 | `replayed` |
+| `InFlightWebhookEvent` | 503 | `in_flight` |
 | `UnknownWebhookEvent` | 204 | `ignored_unknown` |
 | `UnsupportedWebhookEvent` | 204 | `ignored_unsupported` |
 | `RejectedWebhookEvent` | 204 | `rejected_payload` |
@@ -465,9 +469,9 @@ header:
 | Request building | `RequestBuilderInterface`, `RawJsonRequestBuilderInterface`, `JsonRequestBuilder`, `FormRequestBuilder`, `AuthContext` |
 | Response decoding | `ResponseDecoderInterface`, `JsonResponseDecoder`, `MalformedResponseException` |
 | Provider failures | `PaymentException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `RateLimitedException`, `ProviderDeclinedException`, `RefundFailedException`, `IdempotencyConflictException`, `ServerException` |
-| Webhook input/results | `WebhookInput`, `WebhookValidationResult`, `ValidWebhook`, `InvalidWebhook`, `WebhookProcessingResult`, `ProcessedWebhook`, `WebhookValidationFailed`, `UnknownWebhookEvent`, `UnsupportedWebhookEvent`, `RejectedWebhookEvent`, `ReplayedWebhookEvent`, `WebhookAcknowledgementPolicy` |
+| Webhook input/results | `WebhookInput`, `WebhookValidationResult`, `ValidWebhook`, `InvalidWebhook`, `WebhookProcessingResult`, `ProcessedWebhook`, `WebhookValidationFailed`, `UnknownWebhookEvent`, `UnsupportedWebhookEvent`, `RejectedWebhookEvent`, `ReplayedWebhookEvent`, `InFlightWebhookEvent`, `WebhookAcknowledgementPolicy` |
 | Webhook adapter contracts | `WebhookValidatorInterface`, `WebhookEventTypeExtractorInterface`, `WebhookEventRecognizerInterface`, `WebhookPayloadMapperInterface`, `UnsupportedWebhookEventException` |
-| Webhook persistence contracts | `WebhookEventStoreInterface`, `WebhookClaimToken`, `WebhookEventQueueInterface`, `WebhookReconcilerInterface`, `WebhookEventAcceptanceInterface` |
+| Webhook persistence contracts | `WebhookEventStoreInterface`, `WebhookClaimToken`, `WebhookClaimState`, `WebhookEventQueueInterface`, `WebhookReconcilerInterface`, `WebhookEventAcceptanceInterface` |
 | Webhook orchestration | `WebhookProcessorInterface`, `WebhookProcessor`, `QueuedWebhookEventAcceptance`, `SynchronousWebhookEventAcceptance` |
 | Webhook HTTP | `WebhookProcessorRegistry`, `WebhookProcessorRegistration`, `WebhookController` |
 
@@ -554,8 +558,16 @@ queue receives only `ObservedPaymentEvent`, whose payload must already be
 sanitized by the provider mapper.
 
 `WebhookEventStoreInterface` has three calls, and all three matter. `claim()`
-must be atomic and returns a `WebhookClaimToken`; `complete()` marks the event
-final; `release()` makes ordinary processing failures retryable.
+must be atomic and returns a `WebhookClaimToken`, or — when the id is taken —
+`WebhookClaimState::Completed` or `WebhookClaimState::InFlight`; `complete()`
+marks the event final; `release()` makes ordinary processing failures retryable.
+
+Only `Completed` is acknowledged. A retry that finds a live, unfinished claim —
+a provider timeout during slow processing, a failed `release()`, a worker that
+died before its lease ran out — gets `InFlightWebhookEvent` and a 503, because
+the attempt holding the claim may never accept the event. Answer `Completed`
+only for a claim the store knows was completed, and `InFlight` for everything
+else: a wrong `InFlight` costs one retry, a wrong `Completed` loses the event.
 
 `complete()` is what makes stale-claim recovery possible. A process can die
 between `claim()` and the end of processing without reaching `release()` —

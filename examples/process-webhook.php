@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Rasuvaeff\Payments\InFlightWebhookEvent;
 use Rasuvaeff\Payments\InvalidWebhook;
 use Rasuvaeff\Payments\ObservedPaymentEvent;
 use Rasuvaeff\Payments\PaymentProvider;
@@ -15,6 +16,7 @@ use Rasuvaeff\Payments\ReplayedWebhookEvent;
 use Rasuvaeff\Payments\UnknownWebhookEvent;
 use Rasuvaeff\Payments\UnsupportedWebhookEvent;
 use Rasuvaeff\Payments\ValidWebhook;
+use Rasuvaeff\Payments\WebhookClaimState;
 use Rasuvaeff\Payments\WebhookClaimToken;
 use Rasuvaeff\Payments\WebhookEventQueueInterface;
 use Rasuvaeff\Payments\WebhookEventRecognizerInterface;
@@ -101,13 +103,17 @@ $eventStore = new class implements WebhookEventStoreInterface {
     private array $claims = [];
 
     #[\Override]
-    public function claim(PaymentProvider $provider, string $providerEventId): ?WebhookClaimToken
+    public function claim(PaymentProvider $provider, string $providerEventId): WebhookClaimToken|WebhookClaimState
     {
         $key = $provider->value . ':' . $providerEventId;
         $claim = $this->claims[$key] ?? null;
 
-        if ($claim !== null && ($claim['completed'] || $claim['claimedAt'] + self::LEASE_SECONDS > time())) {
-            return null;
+        if ($claim !== null && $claim['completed']) {
+            return WebhookClaimState::Completed; // durably accepted: a replay
+        }
+
+        if ($claim !== null && $claim['claimedAt'] + self::LEASE_SECONDS > time()) {
+            return WebhookClaimState::InFlight; // live and unfinished: not an acknowledgement
         }
 
         $token = WebhookClaimToken::generate();
@@ -175,4 +181,5 @@ echo 'Result: ' . match (true) {
     $result instanceof UnsupportedWebhookEvent => 'unsupported event: ' . $result->reason,
     $result instanceof RejectedWebhookEvent => 'rejected payload: ' . $result->reason,
     $result instanceof ReplayedWebhookEvent => 'replayed ' . $result->providerEventId,
+    $result instanceof InFlightWebhookEvent => 'in flight elsewhere ' . $result->providerEventId,
 } . PHP_EOL;

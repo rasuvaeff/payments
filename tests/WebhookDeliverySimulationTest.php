@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\Payments\Tests;
 
-use Rasuvaeff\Payments\WebhookProcessor;
 use Rasuvaeff\Payments\Tests\Support\Sim\WebhookDeliveryMachine;
+use Rasuvaeff\Payments\WebhookProcessor;
 use Rasuvaeff\PropertyTesting\ArbitraryInterface;
 use Rasuvaeff\PropertyTesting\Gen;
 use Rasuvaeff\PropertyTesting\Property;
@@ -37,7 +37,7 @@ final class WebhookDeliverySimulationTest
         });
         \assert($machine instanceof WebhookDeliveryMachine);
         $machine->drain();
-        Assert::true(true);
+        Assert::true(actual: true);
     }
 
     /** @return array<string, ArbitraryInterface> */

@@ -4,19 +4,18 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\Payments\Tests\Support\Sim;
 
-use Rasuvaeff\Payments\InvalidWebhook;
 use Rasuvaeff\Payments\ObservedPaymentEvent;
 use Rasuvaeff\Payments\PaymentProvider;
 use Rasuvaeff\Payments\PaymentReference;
 use Rasuvaeff\Payments\PaymentState;
 use Rasuvaeff\Payments\ProviderEventType;
+use Rasuvaeff\Payments\ValidWebhook;
 use Rasuvaeff\Payments\WebhookEventQueueInterface;
 use Rasuvaeff\Payments\WebhookEventRecognizerInterface;
 use Rasuvaeff\Payments\WebhookEventTypeExtractorInterface;
 use Rasuvaeff\Payments\WebhookInput;
 use Rasuvaeff\Payments\WebhookPayloadMapperInterface;
 use Rasuvaeff\Payments\WebhookValidatorInterface;
-use Rasuvaeff\Payments\ValidWebhook;
 use Rasuvaeff\PropertyTesting\Sim\EffectLedger;
 use Rasuvaeff\PropertyTesting\Sim\Faults;
 
@@ -46,7 +45,7 @@ final readonly class SimWebhookAdapter implements WebhookValidatorInterface, Web
     }
 
     #[\Override]
-    public function validate(WebhookInput $input): ValidWebhook|InvalidWebhook
+    public function validate(WebhookInput $input): ValidWebhook
     {
         [$id] = explode('|', $input->rawBody, 2);
         \assert($id !== '');
