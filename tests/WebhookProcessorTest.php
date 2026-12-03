@@ -40,6 +40,7 @@ use Rasuvaeff\PropertyTesting\Classify;
 use Rasuvaeff\PropertyTesting\Gen;
 use Rasuvaeff\PropertyTesting\Property;
 use Rasuvaeff\PropertyTesting\StateMachine\RuleSequence;
+use Rasuvaeff\PropertyTesting\StateMachine\RuleStep;
 use Rasuvaeff\Understudy\Arg;
 use Rasuvaeff\Understudy\Understudy;
 use Testo\Assert;
@@ -595,5 +596,30 @@ final class WebhookProcessorTest
     public static function claimLifecycleKeepsTheDeliveryGuaranteeGenerators(): array
     {
         return ['sequence' => Gen::rules(WebhookLifecycleMachine::class, minLength: 0, maxLength: 20)];
+    }
+
+    /**
+     * The same machine under swarm testing: each sequence runs a random subset
+     * of the rules, so histories where no other worker ever claims, or where a
+     * held claim is never dropped, stop being rare. Kept apart from the
+     * property above, whose coverage gates are calibrated against the uniform
+     * mix.
+     */
+    #[Property(runs: 200)]
+    public function claimLifecycleKeepsTheDeliveryGuaranteeWhenSomeRulesNeverRun(RuleSequence $sequence): void
+    {
+        $sequence->run(static fn(): WebhookLifecycleMachine => new WebhookLifecycleMachine());
+
+        $rules = array_flip(array_map(static fn(RuleStep $step): string => $step->rule, $sequence->steps));
+
+        // Both measured 21-24% over 3 x 2000 runs (2026-12-03); 10 leaves >4 sigma at 200 runs.
+        Classify::cover(isset($rules['deliver']) && !isset($rules['holdClaim']), 'deliveries, no other worker', 10.0);
+        Classify::cover(isset($rules['holdClaim']) && !isset($rules['dropHeldClaim']), 'a claim held, never dropped', 10.0);
+    }
+
+    /** @return array<string, ArbitraryInterface> */
+    public static function claimLifecycleKeepsTheDeliveryGuaranteeWhenSomeRulesNeverRunGenerators(): array
+    {
+        return ['sequence' => Gen::swarm(Gen::rules(WebhookLifecycleMachine::class, minLength: 0, maxLength: 20))];
     }
 }
