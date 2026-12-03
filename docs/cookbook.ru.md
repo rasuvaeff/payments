@@ -203,6 +203,7 @@ $outcome = match (true) {
     $result instanceof \Rasuvaeff\Payments\ProcessedWebhook => 'processed',
     $result instanceof \Rasuvaeff\Payments\WebhookValidationFailed => 'validation_failed',
     $result instanceof \Rasuvaeff\Payments\ReplayedWebhookEvent => 'replayed',
+    $result instanceof \Rasuvaeff\Payments\InFlightWebhookEvent => 'in_flight', // answer 503, never 2xx
     $result instanceof \Rasuvaeff\Payments\UnknownWebhookEvent => 'ignored_unknown',
     $result instanceof \Rasuvaeff\Payments\UnsupportedWebhookEvent => 'ignored_unsupported',
     $result instanceof \Rasuvaeff\Payments\RejectedWebhookEvent => 'rejected_payload',
@@ -261,14 +262,18 @@ final class DbWebhookEventStore implements WebhookEventStoreInterface
 {
     private const int LEASE_SECONDS = 300;
 
-    public function claim(PaymentProvider $provider, string $providerEventId): ?WebhookClaimToken
+    public function claim(PaymentProvider $provider, string $providerEventId): WebhookClaimToken|WebhookClaimState
     {
         // INSERT ... ON CONFLICT DO UPDATE ... WHERE completed_at IS NULL
         //   AND claimed_at < now() - lease,
         //   RETURNING claim_token — либо сгенерировать его
         //   (WebhookClaimToken::generate()) и сохранить рядом с claimed_at.
         // -> токен, если строка вставлена или протухший захват перехвачен.
-        // -> null, если id держит завершённая попытка или живой захват.
+        // Ничего не вернулось: перечитать строку.
+        // -> WebhookClaimState::Completed — только если у неё есть completed_at.
+        // -> WebhookClaimState::InFlight — во всех остальных случаях: живой
+        //    захват или строка, которую перечитывание уже не находит. Не угадывать
+        //    Completed — так теряется событие.
     }
 
     public function complete(PaymentProvider $provider, string $providerEventId, WebhookClaimToken $token): void
@@ -295,6 +300,16 @@ final class DbWebhookEventStore implements WebhookEventStoreInterface
 уже обработанное событие выполнится повторно на следующем ретрае провайдера;
 неистекающие — прерванное событие получит replay-исход, HTTP 204, провайдер
 прекратит ретраи, и событие потеряно без единой ошибки.
+
+То же верно и *до* истечения лиза. Ретрай, заставший живой незавершённый
+захват, подтверждать нельзя: попытка, которая его держит, ещё может упасть, не
+суметь освободить захват или умереть. Именно такой ретрай даёт таймаут
+провайдера при медленной обработке. Поэтому `claim()` сообщает, что нашёл:
+`WebhookClaimState::Completed` становится replay (204),
+`WebhookClaimState::InFlight` — `InFlightWebhookEvent` (503, исход `in_flight`),
+и провайдер ретраит, пока захват не завершится или не истечёт его лиз.
+Возвращать `Completed` только когда строка заведомо завершена. Ошибочный
+`InFlight` стоит одного ретрая; ошибочный `Completed` теряет событие.
 
 Токен — вторая половина безопасности лиза. Истёкший лиз отдаёт захват другому
 воркеру, но застывший когда-нибудь проснётся: без ограждения его `complete()`

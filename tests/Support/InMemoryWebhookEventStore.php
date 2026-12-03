@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Rasuvaeff\Payments\Tests\Support;
 
 use Rasuvaeff\Payments\PaymentProvider;
+use Rasuvaeff\Payments\WebhookClaimState;
 use Rasuvaeff\Payments\WebhookClaimToken;
 use Rasuvaeff\Payments\WebhookEventStoreInterface;
 
@@ -21,10 +22,14 @@ final class InMemoryWebhookEventStore implements WebhookEventStoreInterface
     public array $completed = [];
 
     #[\Override]
-    public function claim(PaymentProvider $provider, string $providerEventId): ?WebhookClaimToken
+    public function claim(PaymentProvider $provider, string $providerEventId): WebhookClaimToken|WebhookClaimState
     {
-        if (isset($this->completed[$providerEventId]) || isset($this->claims[$providerEventId])) {
-            return null;
+        if (isset($this->completed[$providerEventId])) {
+            return WebhookClaimState::Completed;
+        }
+
+        if (isset($this->claims[$providerEventId])) {
+            return WebhookClaimState::InFlight;
         }
 
         return $this->claims[$providerEventId] = WebhookClaimToken::generate();

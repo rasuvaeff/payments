@@ -6,6 +6,7 @@ namespace Rasuvaeff\Payments\Tests;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
+use Rasuvaeff\Payments\InFlightWebhookEvent;
 use Rasuvaeff\Payments\ObservedPaymentEvent;
 use Rasuvaeff\Payments\PaymentProvider;
 use Rasuvaeff\Payments\PaymentReference;
@@ -119,6 +120,7 @@ final class WebhookControllerTest
             'processed',
         ];
         yield 'replayed' => [new ReplayedWebhookEvent(providerEventId: 'evt_1'), 204, 'replayed'];
+        yield 'in flight elsewhere' => [new InFlightWebhookEvent(providerEventId: 'evt_1'), 503, 'in_flight'];
         yield 'unknown' => [new UnknownWebhookEvent(providerEventId: 'evt_1'), 204, 'ignored_unknown'];
         yield 'unsupported' => [
             new UnsupportedWebhookEvent(

@@ -145,7 +145,18 @@ make release-check
   gets reprocessed (short lease) or is answered with a replay 204 forever and
   lost silently (no lease). Every outcome `process()` returns — including the
   ignoring ones — completes the claim; only a thrown exception releases it.
-  Do not add a return path that skips both.
+  Do not add a return path that skips both. The two exceptions are the claims
+  `process()` did not win, which it never finalises.
+- **A live claim is not a replay (#22).** `claim()` answers a taken id with
+  `WebhookClaimState::Completed` (→ `ReplayedWebhookEvent`, 204) or
+  `WebhookClaimState::InFlight` (→ `InFlightWebhookEvent`, 503). Never map
+  `InFlight` to a 2xx: the attempt holding the claim may still fail, fail to
+  release, or die, and a provider stops on its first 2xx — a timeout during slow
+  processing was enough to lose an event. A store answers `Completed` only when
+  it knows the claim completed; anything it cannot prove is `InFlight` (a wrong
+  `InFlight` costs a retry, a wrong `Completed` loses the event).
+  `WebhookDeliverySimulationTest` (rasuvaeff/property-testing-sim) is the
+  regression net: its status map must match `WebhookController`.
 - **Permanent mapping failures are terminal, not retryable.**
   `UnsupportedWebhookEventException` and `MalformedResponseException` from a
   mapper become `UnsupportedWebhookEvent` / `RejectedWebhookEvent` and are
@@ -165,7 +176,7 @@ make release-check
   authentic" does not exist, and a consumer cannot patch vendor code to add one.
   `WebhookProcessorInterface::process()` deliberately returns the open interface
   so a decorating processor can short-circuit with its own outcome; only the
-  concrete `WebhookProcessor` narrows to the six shipped ones. Adding an
+  concrete `WebhookProcessor` narrows to the seven shipped ones. Adding an
   outcome here means updating that narrowed union, the README tables (EN + RU)
   and `llms.txt` in the same change.
 - Code: `declare(strict_types=1)`, `final readonly class`, `#[\Override]`,

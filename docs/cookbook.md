@@ -202,6 +202,7 @@ $outcome = match (true) {
     $result instanceof \Rasuvaeff\Payments\ProcessedWebhook => 'processed',
     $result instanceof \Rasuvaeff\Payments\WebhookValidationFailed => 'validation_failed',
     $result instanceof \Rasuvaeff\Payments\ReplayedWebhookEvent => 'replayed',
+    $result instanceof \Rasuvaeff\Payments\InFlightWebhookEvent => 'in_flight', // answer 503, never 2xx
     $result instanceof \Rasuvaeff\Payments\UnknownWebhookEvent => 'ignored_unknown',
     $result instanceof \Rasuvaeff\Payments\UnsupportedWebhookEvent => 'ignored_unsupported',
     $result instanceof \Rasuvaeff\Payments\RejectedWebhookEvent => 'rejected_payload',
@@ -259,14 +260,17 @@ final class DbWebhookEventStore implements WebhookEventStoreInterface
 {
     private const int LEASE_SECONDS = 300;
 
-    public function claim(PaymentProvider $provider, string $providerEventId): ?WebhookClaimToken
+    public function claim(PaymentProvider $provider, string $providerEventId): WebhookClaimToken|WebhookClaimState
     {
         // INSERT ... ON CONFLICT DO UPDATE ... WHERE completed_at IS NULL
         //   AND claimed_at < now() - lease,
         //   RETURNING claim_token — or mint one (WebhookClaimToken::generate())
         //   and store it next to claimed_at.
         // -> a token when the row was inserted or a stale claim was taken over.
-        // -> null when a completed attempt or a live claim holds the id.
+        // Nothing returned: re-read the row.
+        // -> WebhookClaimState::Completed only when it has completed_at set.
+        // -> WebhookClaimState::InFlight otherwise: a live claim, or a row the
+        //    re-read no longer finds. Never guess Completed — that loses the event.
     }
 
     public function complete(PaymentProvider $provider, string $providerEventId, WebhookClaimToken $token): void
@@ -294,6 +298,16 @@ are wrong: expire claims and an already-processed event runs again on the next
 provider retry; never expire them and the interrupted event is answered with a
 replay outcome — HTTP 204 — so the provider stops retrying and the event is
 lost with no error anywhere.
+
+The same holds *before* a lease expires. A retry that finds a live, unfinished
+claim must not be acknowledged: the attempt holding it may still fail, fail to
+release, or die. A provider timeout during slow processing produces exactly
+that retry. So `claim()` says what it found: `WebhookClaimState::Completed`
+becomes a replay (204), `WebhookClaimState::InFlight` becomes
+`InFlightWebhookEvent` (503, outcome `in_flight`), and the provider keeps
+retrying until the claim completes or its lease runs out. Return `Completed`
+only when the row is known to be completed. A wrong `InFlight` costs a retry;
+a wrong `Completed` loses the event.
 
 The token is the second half of lease safety. Expiry hands the claim to
 another worker, but the stalled one eventually wakes up: without a fence its

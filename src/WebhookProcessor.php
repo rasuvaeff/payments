@@ -14,7 +14,9 @@ use Rasuvaeff\Payments\Internal\WebhookLimits;
  * the claim — including the ones that ignore the event (unknown, unsupported,
  * rejected), because repeating them would produce the same verdict. Only a
  * thrown exception releases the claim, which is what makes the delivery
- * retryable.
+ * retryable. The two outcomes that never held the claim — a replay of a
+ * completed event and an event another attempt is still processing — touch
+ * the store no further; only the replay is an acknowledgement.
  *
  * The claim token returned by the store is threaded unchanged to both
  * finalisers, so a claim revoked by lease expiry cannot be finalised by the
@@ -36,7 +38,7 @@ final readonly class WebhookProcessor implements WebhookProcessorInterface
     #[\Override]
     public function process(
         WebhookInput $input,
-    ): ProcessedWebhook|WebhookValidationFailed|UnknownWebhookEvent|UnsupportedWebhookEvent|RejectedWebhookEvent|ReplayedWebhookEvent {
+    ): ProcessedWebhook|WebhookValidationFailed|UnknownWebhookEvent|UnsupportedWebhookEvent|RejectedWebhookEvent|ReplayedWebhookEvent|InFlightWebhookEvent {
         if ($this->validator->provider()->value !== $input->provider->value) {
             return new WebhookValidationFailed(
                 reason: 'Webhook validator does not support the requested provider',
@@ -53,8 +55,14 @@ final readonly class WebhookProcessor implements WebhookProcessorInterface
 
         $token = $this->eventStore->claim(provider: $input->provider, providerEventId: $providerEventId);
 
-        if (!$token instanceof WebhookClaimToken) {
+        if ($token === WebhookClaimState::Completed) {
             return new ReplayedWebhookEvent(providerEventId: $providerEventId);
+        }
+
+        // Not ours and not finished: neither complete nor release it, and do
+        // not acknowledge — the attempt holding it may still lose the event.
+        if ($token === WebhookClaimState::InFlight) {
+            return new InFlightWebhookEvent(providerEventId: $providerEventId);
         }
 
         try {

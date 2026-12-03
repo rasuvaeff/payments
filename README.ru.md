@@ -408,12 +408,16 @@ durable-приёма очередью. `AfterPersistence` выполняет rec
 
 Обработка возвращает запечатанный `WebhookProcessingResult`:
 `ProcessedWebhook`, `WebhookValidationFailed`, `UnknownWebhookEvent`,
-`UnsupportedWebhookEvent`, `RejectedWebhookEvent` или `ReplayedWebhookEvent`.
+`UnsupportedWebhookEvent`, `RejectedWebhookEvent`, `ReplayedWebhookEvent` или
+`InFlightWebhookEvent`.
 Сужайте через
 `instanceof` — каждый исход предоставляет только валидные для него поля:
 обработанный результат всегда несёт своё событие и политику подтверждения, а
 отказ — свою причину. Повтор никогда не запускает распознавание и маппинг
-заново.
+заново. `InFlightWebhookEvent` — тоже: живой захват держит другая попытка и ещё
+не завершила его, поэтому доставка **не** подтверждается (503) — та попытка ещё
+может упасть или умереть, и провайдер должен ретраить, пока она не завершится
+или не истечёт её лиз.
 
 Маппер выдаёт `ObservedPaymentEvent` — санитизированное **наблюдение**, а не
 авторитетное состояние провайдера. Оно связывает ссылку платежа (или возврата)
@@ -449,6 +453,7 @@ middleware, читается как пустая строка — и тогда 
 | Неизвестный/невалидный ключ провайдера | 404 | `provider_not_found` |
 | `ProcessedWebhook` | 204 | `processed` |
 | `ReplayedWebhookEvent` | 204 | `replayed` |
+| `InFlightWebhookEvent` | 503 | `in_flight` |
 | `UnknownWebhookEvent` | 204 | `ignored_unknown` |
 | `UnsupportedWebhookEvent` | 204 | `ignored_unsupported` |
 | `RejectedWebhookEvent` | 204 | `rejected_payload` |
@@ -473,9 +478,9 @@ middleware, читается как пустая строка — и тогда 
 | Построение запросов | `RequestBuilderInterface`, `RawJsonRequestBuilderInterface`, `JsonRequestBuilder`, `FormRequestBuilder`, `AuthContext` |
 | Декодирование ответов | `ResponseDecoderInterface`, `JsonResponseDecoder`, `MalformedResponseException` |
 | Ошибки провайдера | `PaymentException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `RateLimitedException`, `ProviderDeclinedException`, `RefundFailedException`, `IdempotencyConflictException`, `ServerException` |
-| Webhook вход/результаты | `WebhookInput`, `WebhookValidationResult`, `ValidWebhook`, `InvalidWebhook`, `WebhookProcessingResult`, `ProcessedWebhook`, `WebhookValidationFailed`, `UnknownWebhookEvent`, `UnsupportedWebhookEvent`, `ReplayedWebhookEvent`, `WebhookAcknowledgementPolicy` |
+| Webhook вход/результаты | `WebhookInput`, `WebhookValidationResult`, `ValidWebhook`, `InvalidWebhook`, `WebhookProcessingResult`, `ProcessedWebhook`, `WebhookValidationFailed`, `UnknownWebhookEvent`, `UnsupportedWebhookEvent`, `RejectedWebhookEvent`, `ReplayedWebhookEvent`, `InFlightWebhookEvent`, `WebhookAcknowledgementPolicy` |
 | Контракты webhook-адаптера | `WebhookValidatorInterface`, `WebhookEventTypeExtractorInterface`, `WebhookEventRecognizerInterface`, `WebhookPayloadMapperInterface`, `UnsupportedWebhookEventException` |
-| Контракты webhook-persistence | `WebhookEventStoreInterface`, `WebhookClaimToken`, `WebhookEventQueueInterface`, `WebhookReconcilerInterface`, `WebhookEventAcceptanceInterface` |
+| Контракты webhook-persistence | `WebhookEventStoreInterface`, `WebhookClaimToken`, `WebhookClaimState`, `WebhookEventQueueInterface`, `WebhookReconcilerInterface`, `WebhookEventAcceptanceInterface` |
 | Оркестрация webhook | `WebhookProcessorInterface`, `WebhookProcessor`, `QueuedWebhookEventAcceptance`, `SynchronousWebhookEventAcceptance` |
 | Webhook HTTP | `WebhookProcessorRegistry`, `WebhookProcessorRegistration`, `WebhookController` |
 
@@ -567,8 +572,18 @@ private) — это best-effort фильтр, а не гарантия: незн
 маппером провайдера.
 
 У `WebhookEventStoreInterface` три вызова, и значимы все три. `claim()` обязан
-быть атомарным и возвращает `WebhookClaimToken`; `complete()` помечает событие
-завершённым. `release()` делает обычные сбои обработки повторяемыми.
+быть атомарным и возвращает `WebhookClaimToken`, а если id занят —
+`WebhookClaimState::Completed` или `WebhookClaimState::InFlight`; `complete()`
+помечает событие завершённым. `release()` делает обычные сбои обработки
+повторяемыми.
+
+Подтверждается только `Completed`. Ретрай, заставший живой незавершённый захват
+— таймаут провайдера при медленной обработке, упавший `release()`, воркер,
+умерший до истечения лиза, — получает `InFlightWebhookEvent` и 503: попытка,
+держащая захват, может так и не принять событие. Отвечайте `Completed` только
+для захвата, про который хранилище знает, что он завершён, и `InFlight` во всех
+остальных случаях: ошибочный `InFlight` стоит одного ретрая, ошибочный
+`Completed` теряет событие.
 
 Именно `complete()` делает восстановление протухших захватов возможным. Процесс
 может умереть между `claim()` и концом обработки, не дойдя до `release()` —
