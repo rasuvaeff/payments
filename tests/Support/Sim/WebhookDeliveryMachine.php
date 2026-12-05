@@ -267,7 +267,7 @@ final class WebhookDeliveryMachine
             trace: $this->trace,
         );
 
-        $lost = $this->queued->missing(array_keys($this->provider->answers()));
+        $lost = $this->queued->missing(array_column($this->provider->answers(), 'key'));
 
         if ($lost !== []) {
             throw new SimulationViolation(
@@ -313,7 +313,7 @@ final class WebhookDeliveryMachine
     {
         $status = $done->failed() || $done->value instanceof InFlightWebhookEvent ? 503 : 204;
         $this->trace->add(\sprintf('%s %d %s', $done->call->label, $status, $done->call->awaited ? 'provider sees' : 'nobody waits for'));
-        $this->provider->receive($done, final: $status === 204);
+        $this->provider->receive($done, final: $status === 204, answer: (string) $status);
     }
 
     private function arm(string $operation, FaultMode $mode): void
