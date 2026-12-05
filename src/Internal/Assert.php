@@ -47,7 +47,7 @@ final class Assert
     {
         if ($value === '' || strlen($value) > $maximumLength || preg_match('/[\\x00-\\x20\\x7F]/', $value) === 1) {
             throw new \InvalidArgumentException(
-                $name . ' must be a non-empty token of at most ' . $maximumLength . ' bytes without control characters or spaces',
+                $name . ' must be a non-empty token of at most ' . $maximumLength . ' bytes in printable ASCII without spaces',
             );
         }
     }
@@ -84,7 +84,10 @@ final class Assert
 
     /**
      * An absolute URL the provider sends the customer back to: a scheme,
-     * `://` and a non-empty authority, without control characters or spaces.
+     * `://` and a non-empty authority, in printable ASCII without spaces —
+     * a URL holds nothing else (RFC 3986), so non-ASCII text must arrive
+     * percent-encoded or as punycode, and a control character, ASCII or
+     * Unicode, never passes.
      * The scheme is not limited to HTTPS — a local `http://localhost` and a
      * mobile application link (`myapp://checkout`) are legitimate — and what
      * a provider accepts beyond this shape is the provider's to decide.
@@ -95,10 +98,10 @@ final class Assert
     {
         if (
             strlen($value) > $maximumLength
-            || preg_match('/^[A-Za-z][A-Za-z0-9+.\\-]*:\\/\\/[^\\x00-\\x20\\x7F\\/?#][^\\x00-\\x20\\x7F]*\\z/', $value) !== 1
+            || preg_match('/^[A-Za-z][A-Za-z0-9+.\\-]*:\\/\\/[^\\x00-\\x20\\x7F-\\xFF\\/?#][\\x21-\\x7E]*\\z/', $value) !== 1
         ) {
             throw new \InvalidArgumentException(
-                $name . ' must be an absolute URL of at most ' . $maximumLength . ' bytes without control characters or spaces',
+                $name . ' must be an absolute URL of at most ' . $maximumLength . ' bytes in printable ASCII without spaces',
             );
         }
     }

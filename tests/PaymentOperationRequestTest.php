@@ -63,7 +63,7 @@ final class PaymentOperationRequestTest
         } catch (\InvalidArgumentException $e) {
             Assert::same(
                 $e->getMessage(),
-                'Return URL must be an absolute URL of at most 2048 bytes without control characters or spaces',
+                'Return URL must be an absolute URL of at most 2048 bytes in printable ASCII without spaces',
             );
 
             return;

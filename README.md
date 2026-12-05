@@ -139,7 +139,8 @@ and `cancelUrl` is for a provider that has a separate address for a customer
 who backs out. `PaymentOperationRequest` carries `returnUrl` too, because a
 manually confirmed payment redirects at confirm time; a cancellation ignores
 it. Each is an absolute URL (a scheme, `://` and an authority, at most 2048
-bytes, no control characters or spaces) and need not be HTTPS, so
+bytes, printable ASCII without spaces — percent-encode anything else) and need
+not be HTTPS, so
 `http://localhost` and a mobile application link pass. An adapter uses what
 its provider has a place for and ignores the rest. When the customer comes
 back, the URL says nothing trustworthy about the outcome: call

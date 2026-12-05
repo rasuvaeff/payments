@@ -56,7 +56,7 @@ final class AssertTest
 
     public static function headerTokenProvider(): iterable
     {
-        $message = 'Header must be a non-empty token of at most 6 bytes without control characters or spaces';
+        $message = 'Header must be a non-empty token of at most 6 bytes in printable ASCII without spaces';
 
         yield 'empty' => ['', $message];
         yield 'one over the limit' => ['abcdefg', $message];
@@ -112,7 +112,7 @@ final class AssertTest
 
     public static function absoluteUrlProvider(): iterable
     {
-        $message = 'Return URL must be an absolute URL of at most 24 bytes without control characters or spaces';
+        $message = 'Return URL must be an absolute URL of at most 24 bytes in printable ASCII without spaces';
 
         yield 'https' => ['https://shop.test/back', null];
         yield 'local http with a port' => ['http://localhost:8080/r', null];
@@ -137,7 +137,15 @@ final class AssertTest
         yield 'line break inside' => ["https://a.io/\r\nX: 1", $message];
         yield 'null byte' => ["https://a.io/\0", $message];
         yield 'delete byte' => ["https://a.io/\x7F", $message];
+        yield 'byte after delete' => ["https://a.io/\x80", $message];
         yield 'delete byte as the authority' => ["https://\x7Fa.io/", $message];
+        yield 'unicode control character' => ["https://a.io/\u{85}", $message];
+        yield 'non-ascii path' => ['https://a.io/заказ', $message];
+        yield 'non-ascii authority' => ['https://ä.io/', $message];
+        yield 'highest byte as the authority' => ["https://\xFFa.io/", $message];
+        yield 'tilde, the last printable byte' => ['https://a.io/~', null];
+        yield 'exclamation mark, the first printable byte' => ['https://a.io/!', null];
+        yield 'percent-encoded path' => ['https://a.io/%D0%B7', null];
     }
 
     #[DataProvider('nonNegativeProvider')]
