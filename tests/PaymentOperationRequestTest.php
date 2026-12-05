@@ -26,6 +26,61 @@ final class PaymentOperationRequestTest
         Assert::same($request->idempotencyKey, 'cancel-checkout-123-stripe-1');
     }
 
+    public function carriesNoReturnUrlByDefault(): void
+    {
+        $request = new PaymentOperationRequest(operationId: Fixtures::operation(), payment: Fixtures::payment());
+
+        Assert::null($request->returnUrl);
+        Assert::null($request->idempotencyKey);
+    }
+
+    public function keepsTheReturnUrlVerbatim(): void
+    {
+        $request = new PaymentOperationRequest(
+            operationId: Fixtures::operation(),
+            payment: Fixtures::payment(),
+            returnUrl: 'https://shop.test/orders/42/return?step=3ds',
+        );
+
+        Assert::same($request->returnUrl, 'https://shop.test/orders/42/return?step=3ds');
+    }
+
+    public function acceptsAReturnUrlOfExactlyTheMaximumLength(): void
+    {
+        $url = 'https://shop.test/' . str_repeat('a', 2030);
+
+        Assert::same(
+            (new PaymentOperationRequest(operationId: Fixtures::operation(), payment: Fixtures::payment(), returnUrl: $url))->returnUrl,
+            $url,
+        );
+    }
+
+    #[DataProvider('invalidReturnUrlProvider')]
+    public function rejectsAnInvalidReturnUrl(string $url): void
+    {
+        try {
+            new PaymentOperationRequest(operationId: Fixtures::operation(), payment: Fixtures::payment(), returnUrl: $url);
+        } catch (\InvalidArgumentException $e) {
+            Assert::same(
+                $e->getMessage(),
+                'Return URL must be an absolute URL of at most 2048 bytes in printable ASCII without spaces',
+            );
+
+            return;
+        }
+
+        Assert::fail('an exception was expected');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidReturnUrlProvider(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'relative' => ['/orders/42/return'];
+        yield 'trailing newline' => ["https://shop.test/return\n"];
+        yield 'one byte over the maximum' => ['https://shop.test/' . str_repeat('a', 2031)];
+    }
+
     public function rejectsEmptyIdempotencyKey(): void
     {
         Expect::exception(\InvalidArgumentException::class);

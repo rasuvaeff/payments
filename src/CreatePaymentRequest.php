@@ -24,6 +24,12 @@ use Rasuvaeff\Payments\Internal\Types;
  * the retry with it. A request built anew inside a retry loop gets a new key
  * and is a new payment.
  *
+ * `returnUrl` is where the provider sends the customer back after a redirect
+ * (3-D Secure, a bank page, PayPal's approval page); `cancelUrl` is where a
+ * provider with a separate address for it sends a customer who backs out.
+ * Both are optional absolute URLs. An adapter uses what its provider has a
+ * place for and ignores the rest, so one request serves every adapter.
+ *
  * @api
  *
  * @psalm-import-type ScalarMap from Types
@@ -32,6 +38,7 @@ final readonly class CreatePaymentRequest
 {
     private const int DESCRIPTION_MAXIMUM_LENGTH = 2048;
     private const int IDEMPOTENCY_KEY_MAXIMUM_LENGTH = 255;
+    private const int URL_MAXIMUM_LENGTH = 2048;
 
     /** @var non-empty-string|null */
     public ?string $description;
@@ -44,6 +51,12 @@ final readonly class CreatePaymentRequest
 
     /** @var non-empty-string */
     public string $idempotencyKey;
+
+    /** @var non-empty-string|null */
+    public ?string $returnUrl;
+
+    /** @var non-empty-string|null */
+    public ?string $cancelUrl;
 
     /**
      * @param array<array-key, mixed> $metadata
@@ -58,6 +71,8 @@ final readonly class CreatePaymentRequest
         ?string $description = null,
         array $metadata = [],
         ?string $idempotencyKey = null,
+        ?string $returnUrl = null,
+        ?string $cancelUrl = null,
     ) {
         if ($description !== null) {
             Assert::nonEmpty(value: $description, name: 'Payment description', maximumLength: self::DESCRIPTION_MAXIMUM_LENGTH);
@@ -67,6 +82,14 @@ final readonly class CreatePaymentRequest
             Assert::headerToken(value: $idempotencyKey, name: 'Idempotency key', maximumLength: self::IDEMPOTENCY_KEY_MAXIMUM_LENGTH);
         }
 
+        if ($returnUrl !== null) {
+            Assert::absoluteUrl(value: $returnUrl, name: 'Return URL', maximumLength: self::URL_MAXIMUM_LENGTH);
+        }
+
+        if ($cancelUrl !== null) {
+            Assert::absoluteUrl(value: $cancelUrl, name: 'Cancel URL', maximumLength: self::URL_MAXIMUM_LENGTH);
+        }
+
         Assert::scalarMap(value: $metadata, name: 'Payment metadata');
 
         $this->captureMethod = $captureMethod ?? CaptureMethod::Automatic;
@@ -74,6 +97,8 @@ final readonly class CreatePaymentRequest
         $this->description = $description;
         $this->metadata = $metadata;
         $this->idempotencyKey = $idempotencyKey ?? $this->generateIdempotencyKey();
+        $this->returnUrl = $returnUrl;
+        $this->cancelUrl = $cancelUrl;
     }
 
     /**

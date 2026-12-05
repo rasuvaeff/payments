@@ -130,8 +130,21 @@ separate ISP interfaces so a capability can never claim an unsupported method:
 
 Every request DTO carries an `OperationId` and, where relevant, an optional
 `idempotencyKey`. `CreatePaymentRequest` adds amount, **optional** payment
-method, optional customer, capture/confirmation methods, description and scalar
-metadata.
+method, optional customer, capture/confirmation methods, description, scalar
+metadata and optional `returnUrl`/`cancelUrl`.
+
+`returnUrl` is where the provider sends the customer back after a redirect —
+3-D Secure on a server-side confirmation, a bank page, PayPal's approval page —
+and `cancelUrl` is for a provider that has a separate address for a customer
+who backs out. `PaymentOperationRequest` carries `returnUrl` too, because a
+manually confirmed payment redirects at confirm time; a cancellation ignores
+it. Each is an absolute URL (a scheme, `://` and an authority, at most 2048
+bytes, printable ASCII without spaces — percent-encode anything else) and need
+not be HTTPS, so
+`http://localhost` and a mobile application link pass. An adapter uses what
+its provider has a place for and ignores the rest. When the customer comes
+back, the URL says nothing trustworthy about the outcome: call
+`retrievePayment()` and act on the state it returns.
 
 Omitting `paymentMethod` selects the deferred flow: the provider creates the
 payment with no method attached and returns what the customer's browser needs
@@ -399,7 +412,7 @@ and acknowledges only after authoritative state has been re-fetched and
 persisted. An acceptance exception is propagated and the incomplete claim is
 released so the provider can retry.
 
-Processing returns a sealed `WebhookProcessingResult`: `ProcessedWebhook`,
+Processing returns a `WebhookProcessingResult`: `ProcessedWebhook`,
 `WebhookValidationFailed`, `UnknownWebhookEvent`, `UnsupportedWebhookEvent`,
 `RejectedWebhookEvent`, `ReplayedWebhookEvent`, or `InFlightWebhookEvent`. Narrow with `instanceof` — each outcome exposes only the
 fields that are valid for it, so a processed result always carries its event and
@@ -487,7 +500,7 @@ not; provider-specific data belongs to the mapping stage.
 `WebhookProcessingResult` stays **open**. A decorating processor may add its own
 outcome — throttled, tenant suspended, feature disabled — without waiting for a
 release of this package. `WebhookProcessor::process()` narrows its return type
-to the six outcomes shipped here, so calling the concrete processor allows an
+to the seven outcomes shipped here, so calling the concrete processor allows an
 exhaustive `instanceof` chain; calling through `WebhookProcessorInterface` means
 handling an unknown outcome.
 
@@ -513,7 +526,7 @@ stack):
 | `WebhookEventQueueInterface` **or** `WebhookReconcilerInterface` | The durable boundary: a queue for `AfterValidation`, an authoritative re-fetch + persistence flow for `AfterPersistence` |
 | Intent/attempt persistence | `PaymentIntent`/`PaymentAttempt` projections; adapters only return attempts |
 | `GatewaySelectionPolicyInterface` | Business routing (or `FixedGatewaySelectionPolicy` for a single provider) |
-| Token cache for OAuth providers | E.g. PayPal — the `rasuvaeff/payments-paypal` adapter (not published yet) ships `PayPalCachedTokenProvider`, so only wiring remains |
+| Token cache for OAuth providers | E.g. PayPal — the `rasuvaeff/payments-paypal` adapter ships `PayPalCachedTokenProvider`, so only wiring remains |
 | Retry/timeout decorators | Transport stays dumb by design; retry only idempotent operations |
 
 ## Security

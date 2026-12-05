@@ -56,7 +56,7 @@ final class AssertTest
 
     public static function headerTokenProvider(): iterable
     {
-        $message = 'Header must be a non-empty token of at most 6 bytes without control characters or spaces';
+        $message = 'Header must be a non-empty token of at most 6 bytes in printable ASCII without spaces';
 
         yield 'empty' => ['', $message];
         yield 'one over the limit' => ['abcdefg', $message];
@@ -102,6 +102,50 @@ final class AssertTest
         yield 'one over the limit' => ['https://example.com/a', $message];
         yield 'exactly the limit' => ['https://example.com/', null];
         yield 'short' => ['https://a.io', null];
+    }
+
+    #[DataProvider('absoluteUrlProvider')]
+    public function absoluteUrlRequiresASchemeAnAuthorityAndNoControlBytes(string $value, ?string $message): void
+    {
+        $this->check(static fn() => Guard::absoluteUrl($value, 'Return URL', 24), $message);
+    }
+
+    public static function absoluteUrlProvider(): iterable
+    {
+        $message = 'Return URL must be an absolute URL of at most 24 bytes in printable ASCII without spaces';
+
+        yield 'https' => ['https://shop.test/back', null];
+        yield 'local http with a port' => ['http://localhost:8080/r', null];
+        yield 'application link' => ['my-app+v1.x://checkout', null];
+        yield 'query and fragment' => ['https://a.io/?o=1#done', null];
+        yield 'exactly the limit' => ['https://shop.test/back/1', null];
+        yield 'one over the limit' => ['https://shop.test/back/12', $message];
+        yield 'empty' => ['', $message];
+        yield 'no scheme' => ['//shop.test/back', $message];
+        yield 'relative path' => ['/back', $message];
+        yield 'scheme starting with a digit' => ['1app://checkout', $message];
+        yield 'scheme with an underscore' => ['my_app://checkout', $message];
+        yield 'no authority' => ['https:///back', $message];
+        yield 'authority starting with a query' => ['https://?o=1', $message];
+        yield 'authority starting with a fragment' => ['https://#done', $message];
+        yield 'single slash' => ['https:/shop.test', $message];
+        yield 'leading space' => [' https://shop.test', $message];
+        yield 'leading text' => ['x https://shop.test', $message];
+        yield 'space inside' => ['https://shop.test/a b', $message];
+        yield 'space as the authority' => ['https:// shop.test', $message];
+        yield 'trailing newline' => ["https://shop.test/b\n", $message];
+        yield 'line break inside' => ["https://a.io/\r\nX: 1", $message];
+        yield 'null byte' => ["https://a.io/\0", $message];
+        yield 'delete byte' => ["https://a.io/\x7F", $message];
+        yield 'byte after delete' => ["https://a.io/\x80", $message];
+        yield 'delete byte as the authority' => ["https://\x7Fa.io/", $message];
+        yield 'unicode control character' => ["https://a.io/\u{85}", $message];
+        yield 'non-ascii path' => ['https://a.io/заказ', $message];
+        yield 'non-ascii authority' => ['https://ä.io/', $message];
+        yield 'highest byte as the authority' => ["https://\xFFa.io/", $message];
+        yield 'tilde, the last printable byte' => ['https://a.io/~', null];
+        yield 'exclamation mark, the first printable byte' => ['https://a.io/!', null];
+        yield 'percent-encoded path' => ['https://a.io/%D0%B7', null];
     }
 
     #[DataProvider('nonNegativeProvider')]

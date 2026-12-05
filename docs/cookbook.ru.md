@@ -5,9 +5,8 @@
 [examples/](../examples/) и в пакетах-адаптерах.
 
 > Адаптеры Stripe и PayPal (`rasuvaeff/payments-stripe`,
-> `rasuvaeff/payments-paypal`) **ещё не опубликованы**: `composer require` их
-> сегодня не установит. Рецепты ниже показывают API, с которым они готовятся, и
-> до первого релиза оно может измениться.
+> `rasuvaeff/payments-paypal`) — отдельные пакеты на версии 0.x: их API ещё
+> может измениться в минорном релизе.
 
 ## Содержание
 
@@ -173,10 +172,10 @@ $paypalProcessor = PayPalWebhookProcessorFactory::create(
     eventAcceptance: new QueuedWebhookEventAcceptance(queue: $queue),
 );
 
-$processors = new WebhookProcessorRegistry(
+$processors = new WebhookProcessorRegistry([
     new WebhookProcessorRegistration(processor: $stripeProcessor, provider: $stripeProvider),
     new WebhookProcessorRegistration(processor: $paypalProcessor, provider: $paypalProvider),
-);
+]);
 
 $controller = new WebhookController(
     registry: $processors,

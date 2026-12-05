@@ -5,9 +5,8 @@ packages from [README.md](../README.md); runnable scripts live in
 [examples/](../examples/) and in the adapter packages.
 
 > The Stripe and PayPal adapters (`rasuvaeff/payments-stripe`,
-> `rasuvaeff/payments-paypal`) are **not published yet**: `composer require`
-> cannot install them today. Their recipes below show the API they are being
-> built with and may change before the first release.
+> `rasuvaeff/payments-paypal`) are separate packages on a 0.x version: their
+> API may still change in a minor release.
 
 ## Table of contents
 
@@ -172,10 +171,10 @@ $paypalProcessor = PayPalWebhookProcessorFactory::create(
     eventAcceptance: new QueuedWebhookEventAcceptance(queue: $queue),
 );
 
-$processors = new WebhookProcessorRegistry(
+$processors = new WebhookProcessorRegistry([
     new WebhookProcessorRegistration(processor: $stripeProcessor, provider: $stripeProvider),
     new WebhookProcessorRegistration(processor: $paypalProcessor, provider: $paypalProvider),
-);
+]);
 
 $controller = new WebhookController(
     registry: $processors,
