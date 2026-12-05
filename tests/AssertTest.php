@@ -104,6 +104,42 @@ final class AssertTest
         yield 'short' => ['https://a.io', null];
     }
 
+    #[DataProvider('absoluteUrlProvider')]
+    public function absoluteUrlRequiresASchemeAnAuthorityAndNoControlBytes(string $value, ?string $message): void
+    {
+        $this->check(static fn() => Guard::absoluteUrl($value, 'Return URL', 24), $message);
+    }
+
+    public static function absoluteUrlProvider(): iterable
+    {
+        $message = 'Return URL must be an absolute URL of at most 24 bytes without control characters or spaces';
+
+        yield 'https' => ['https://shop.test/back', null];
+        yield 'local http with a port' => ['http://localhost:8080/r', null];
+        yield 'application link' => ['my-app+v1.x://checkout', null];
+        yield 'query and fragment' => ['https://a.io/?o=1#done', null];
+        yield 'exactly the limit' => ['https://shop.test/back/1', null];
+        yield 'one over the limit' => ['https://shop.test/back/12', $message];
+        yield 'empty' => ['', $message];
+        yield 'no scheme' => ['//shop.test/back', $message];
+        yield 'relative path' => ['/back', $message];
+        yield 'scheme starting with a digit' => ['1app://checkout', $message];
+        yield 'scheme with an underscore' => ['my_app://checkout', $message];
+        yield 'no authority' => ['https:///back', $message];
+        yield 'authority starting with a query' => ['https://?o=1', $message];
+        yield 'authority starting with a fragment' => ['https://#done', $message];
+        yield 'single slash' => ['https:/shop.test', $message];
+        yield 'leading space' => [' https://shop.test', $message];
+        yield 'leading text' => ['x https://shop.test', $message];
+        yield 'space inside' => ['https://shop.test/a b', $message];
+        yield 'space as the authority' => ['https:// shop.test', $message];
+        yield 'trailing newline' => ["https://shop.test/b\n", $message];
+        yield 'line break inside' => ["https://a.io/\r\nX: 1", $message];
+        yield 'null byte' => ["https://a.io/\0", $message];
+        yield 'delete byte' => ["https://a.io/\x7F", $message];
+        yield 'delete byte as the authority' => ["https://\x7Fa.io/", $message];
+    }
+
     #[DataProvider('nonNegativeProvider')]
     public function nonNegativeAcceptsZeroAndAbove(int $value, ?string $message): void
     {

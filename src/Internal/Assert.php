@@ -83,6 +83,27 @@ final class Assert
     }
 
     /**
+     * An absolute URL the provider sends the customer back to: a scheme,
+     * `://` and a non-empty authority, without control characters or spaces.
+     * The scheme is not limited to HTTPS — a local `http://localhost` and a
+     * mobile application link (`myapp://checkout`) are legitimate — and what
+     * a provider accepts beyond this shape is the provider's to decide.
+     *
+     * @psalm-assert non-empty-string $value
+     */
+    public static function absoluteUrl(string $value, string $name, int $maximumLength): void
+    {
+        if (
+            strlen($value) > $maximumLength
+            || preg_match('/^[A-Za-z][A-Za-z0-9+.\\-]*:\\/\\/[^\\x00-\\x20\\x7F\\/?#][^\\x00-\\x20\\x7F]*\\z/', $value) !== 1
+        ) {
+            throw new \InvalidArgumentException(
+                $name . ' must be an absolute URL of at most ' . $maximumLength . ' bytes without control characters or spaces',
+            );
+        }
+    }
+
+    /**
      * @psalm-assert int<0, max> $value
      */
     public static function nonNegative(int $value, string $name): void

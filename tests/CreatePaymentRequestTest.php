@@ -126,6 +126,87 @@ final class CreatePaymentRequestTest
         Assert::same(\count($differs), 496);
     }
 
+    public function carriesNoReturnOrCancelUrlByDefault(): void
+    {
+        $request = $this->request();
+
+        Assert::null($request->returnUrl);
+        Assert::null($request->cancelUrl);
+    }
+
+    public function keepsReturnAndCancelUrlsVerbatim(): void
+    {
+        $request = new CreatePaymentRequest(
+            operationId: Fixtures::operation(),
+            amount: Fixtures::money(),
+            returnUrl: 'https://shop.test/orders/42/return',
+            cancelUrl: 'my-app://orders/42/cancel',
+        );
+
+        Assert::same($request->returnUrl, 'https://shop.test/orders/42/return');
+        Assert::same($request->cancelUrl, 'my-app://orders/42/cancel');
+    }
+
+    public function acceptsUrlsOfExactlyTheMaximumLength(): void
+    {
+        $url = 'https://shop.test/' . str_repeat('a', 2030);
+        $request = new CreatePaymentRequest(
+            operationId: Fixtures::operation(),
+            amount: Fixtures::money(),
+            returnUrl: $url,
+            cancelUrl: $url,
+        );
+
+        Assert::same($request->returnUrl, $url);
+        Assert::same($request->cancelUrl, $url);
+    }
+
+    #[DataProvider('invalidUrlProvider')]
+    public function rejectsAnInvalidReturnUrl(string $url): void
+    {
+        $this->expectUrlRefusal(
+            call: static fn() => new CreatePaymentRequest(operationId: Fixtures::operation(), amount: Fixtures::money(), returnUrl: $url),
+            name: 'Return URL',
+        );
+    }
+
+    #[DataProvider('invalidUrlProvider')]
+    public function rejectsAnInvalidCancelUrl(string $url): void
+    {
+        $this->expectUrlRefusal(
+            call: static fn() => new CreatePaymentRequest(operationId: Fixtures::operation(), amount: Fixtures::money(), cancelUrl: $url),
+            name: 'Cancel URL',
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidUrlProvider(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'relative' => ['/orders/42/return'];
+        yield 'trailing newline' => ["https://shop.test/return\n"];
+        yield 'one byte over the maximum' => ['https://shop.test/' . str_repeat('a', 2031)];
+    }
+
+    /**
+     * @param callable(): mixed $call
+     */
+    private function expectUrlRefusal(callable $call, string $name): void
+    {
+        try {
+            $call();
+        } catch (\InvalidArgumentException $e) {
+            Assert::same(
+                $e->getMessage(),
+                $name . ' must be an absolute URL of at most 2048 bytes without control characters or spaces',
+            );
+
+            return;
+        }
+
+        Assert::fail('an exception was expected');
+    }
+
     public function rejectsEmptyIdempotencyKey(): void
     {
         Expect::exception(\InvalidArgumentException::class);
