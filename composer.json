@@ -34,7 +34,7 @@
         "maglnet/composer-require-checker": "^4.17",
         "nyholm/psr7": "^1.8",
         "rasuvaeff/property-testing-core": "^1.7",
-        "rasuvaeff/property-testing-sim": "^0.1",
+        "rasuvaeff/property-testing-sim": "^0.2",
         "rasuvaeff/property-testing-testo": "^1.4.1",
         "rasuvaeff/rector-named-literals": "^1.0.2",
         "rasuvaeff/understudy-testo": "^1.2.1",

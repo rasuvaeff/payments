@@ -18,11 +18,12 @@ use Rasuvaeff\Payments\WebhookPayloadMapperInterface;
 use Rasuvaeff\Payments\WebhookValidatorInterface;
 use Rasuvaeff\PropertyTesting\Sim\EffectLedger;
 use Rasuvaeff\PropertyTesting\Sim\Faults;
+use Rasuvaeff\PropertyTesting\Sim\InFlight;
 
 /**
  * A stateless provider adapter for the delivery simulation: the body is
  * `<event id>|<mode>`, `ok` or `transient` (the mapper fails). Mapping is
- * where a delivery is "in flight": inside a Fiber the mapper suspends, and
+ * where a delivery is "in flight": the mapper pauses (`InFlight::pause()`), and
  * the machine decides when the request finishes, times out or dies. The
  * queue records into an effect ledger behind the `enqueue` fault point.
  */
@@ -71,9 +72,7 @@ final readonly class SimWebhookAdapter implements WebhookValidatorInterface, Web
         [$id, $mode] = explode('|', $input->rawBody, 2);
         \assert($id !== '');
 
-        if (\Fiber::getCurrent() instanceof \Fiber) {
-            \Fiber::suspend();
-        }
+        InFlight::pause();
 
         if ($mode === 'transient') {
             throw new \RuntimeException('Mapper unavailable');
