@@ -17,7 +17,7 @@ final readonly class FixedGatewaySelectionPolicy implements GatewaySelectionPoli
     public function select(GatewaySelectionContext $context, array $availableProviders): PaymentProvider
     {
         foreach ($availableProviders as $provider) {
-            if ($provider == $this->provider) {
+            if ($provider->value === $this->provider->value) {
                 return $this->provider;
             }
         }
