@@ -345,14 +345,18 @@ $payload = (new JsonResponseDecoder())->decode($response);
 | Тип `card_error` / `decline` | `ProviderDeclinedException` |
 | Прочие не-2xx | `PaymentException` |
 | Тело 2xx — не JSON-объект | `MalformedResponseException` |
-| Ошибка PSR-18 | `TransportException` |
+| Ошибка PSR-18 или обрыв при чтении тела 2xx | `TransportException` |
 
 Статус решает раньше, чем читается тело. Ответ-ошибка, тело которого не
 JSON-объект (HTML или пустая страница балансировщика, CDN или WAF во время
 сбоя), всё равно бросает исключение своей строки по статусу — с сообщением
 `Payment provider request failed` и без провайдерских метаданных. Поэтому 5xx
 остаётся retryable `ServerException`, а `MalformedResponseException` значит
-только то, что не удалось прочитать успешный ответ. Пустой или пробельный
+только то, что успешный ответ прочитан, но он не JSON-объект. Клиент, читающий
+тело потоком, может потерять соединение уже после статуса: ответ-ошибка
+сохраняет исключение своего статуса, а 2xx становится `TransportException`.
+Операция могла выполниться, поэтому повторяйте её с тем же ключом
+идемпотентности. Пустой или пробельный
 `error.message` получает то же фиксированное сообщение.
 
 `PaymentException` предоставляет санитизированные `providerCode`,
