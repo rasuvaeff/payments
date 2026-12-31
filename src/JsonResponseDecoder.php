@@ -29,32 +29,44 @@ final readonly class JsonResponseDecoder implements ResponseDecoderInterface
      * page a load balancer, CDN or WAF serves during an outage — is still
      * classified by its status, so a 5xx stays a retryable `ServerException`
      * rather than a `MalformedResponseException`.
+     *
+     * A streaming client can lose the connection after the status arrived: an
+     * error answer keeps its class, a 2xx one becomes a `TransportException`,
+     * because the operation may have happened and its result is unknown.
      */
     #[\Override]
     public function decode(ResponseInterface $response): array
     {
         $status = $response->getStatusCode();
-        $stream = $response->getBody();
-
-        // A logging middleware that already read the body leaves the stream
-        // at its end, and getContents() reads only what remains.
-        if ($stream->isSeekable()) {
-            $stream->rewind();
-        }
-
-        $body = $stream->getContents();
 
         if ($status >= self::HTTP_SUCCESS_MINIMUM && $status <= self::HTTP_SUCCESS_MAXIMUM) {
-            return $this->object(body: $body);
+            return $this->object(body: $this->body(response: $response));
         }
 
         try {
-            $payload = $this->object(body: $body);
-        } catch (MalformedResponseException) {
+            $payload = $this->object(body: $this->body(response: $response));
+        } catch (MalformedResponseException|TransportException) {
             $payload = [];
         }
 
         throw $this->exceptionFor($status, $payload);
+    }
+
+    private function body(ResponseInterface $response): string
+    {
+        $stream = $response->getBody();
+
+        try {
+            // A logging middleware that already read the body leaves the stream
+            // at its end, and getContents() reads only what remains.
+            if ($stream->isSeekable()) {
+                $stream->rewind();
+            }
+
+            return $stream->getContents();
+        } catch (\RuntimeException $exception) {
+            throw new TransportException('Payment response body could not be read', previous: $exception);
+        }
     }
 
     /**

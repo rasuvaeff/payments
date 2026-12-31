@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **Fixed:** a connection lost while the response body was being read escaped `JsonResponseDecoder` as a bare `\RuntimeException` instead of a `PaymentException`. A client that hands the response out before its body has arrived can fail there, after `Psr18Transport` has returned. An error answer now keeps the exception of its status (a 503 stays a `ServerException`); a 2xx answer becomes a `TransportException`, because the operation may have happened: repeat it with the same idempotency key (#31).
+
 ## 0.5.0 — 2026-12-05
 
 - **Added:** `CreatePaymentRequest::$returnUrl` and `$cancelUrl`, and `PaymentOperationRequest::$returnUrl` — optional, the last constructor arguments, `null` by default (#26). A gateway could answer with `RedirectToUrl`, but a request had no place for the address the provider sends the customer back to, so a redirect flow (3-D Secure on a server-side confirmation, PayPal's approval page) could not be completed through the contract. `returnUrl` is where the customer returns after the redirect; `cancelUrl` is for a provider with a separate address for a customer who backs out. The operation request carries `returnUrl` because a manually confirmed payment redirects at confirm time; a cancellation ignores it. Each is validated at construction as an absolute URL — a scheme, `://` and a non-empty authority, at most 2048 bytes, printable ASCII without spaces (non-ASCII text percent-encoded or as punycode) — and is not limited to HTTPS, so `http://localhost` and a mobile application link pass. An adapter uses what its provider has a place for and ignores the rest. Existing constructor calls compile unchanged.

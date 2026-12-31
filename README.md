@@ -338,14 +338,17 @@ handoff. `JsonResponseDecoder` maps HTTP and provider error payloads to typed
 | `card_error` / `decline` type | `ProviderDeclinedException` |
 | Other non-2xx | `PaymentException` |
 | 2xx body that is not a JSON object | `MalformedResponseException` |
-| PSR-18 failure | `TransportException` |
+| PSR-18 failure, or a 2xx body that breaks off while it is read | `TransportException` |
 
 The status decides before the body is read. An error answer whose body is not a
 JSON object — the HTML or empty page a load balancer, CDN or WAF serves during
 an outage — still raises the exception of its status row, with the message
 `Payment provider request failed` and no provider metadata. So a 5xx stays a
 retryable `ServerException`; `MalformedResponseException` only means a
-successful answer could not be read. An empty or blank `error.message` gets the
+successful answer was read and is not a JSON object. A client that streams the
+body can lose the connection after the status: an error answer keeps the
+exception of its status, a 2xx one becomes a `TransportException`. The
+operation may have happened, so repeat it with the same idempotency key. An empty or blank `error.message` gets the
 same fixed message.
 
 `PaymentException` exposes sanitized `providerCode`, `providerType`,
